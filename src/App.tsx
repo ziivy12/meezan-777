@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,6 +8,7 @@ import {
   LayoutDashboard,
   Plus,
   ReceiptText,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -15,6 +17,7 @@ import {
 import { ExpensesView } from './components/ExpensesView.tsx'
 import { FuelCalculatorView } from './components/FuelCalculatorView.tsx'
 import { GoalsWealthView } from './components/GoalsWealthView.tsx'
+import { CelebrationBurst, HorizonBackdrop } from './components/HorizonMotion.tsx'
 import { LogoMark } from './components/LogoMark.tsx'
 import { OverviewView } from './components/OverviewView.tsx'
 import { PwaInstallModal, type BeforeInstallPromptEvent } from './components/PwaInstallModal.tsx'
@@ -59,15 +62,23 @@ function loadState(): MeezanState {
   }
 }
 
+interface ToastState {
+  message: string
+  undoExpenseId?: string
+}
+
 export default function App() {
   const [state, setState] = useState<MeezanState>(loadState)
   const [activeTab, setActiveTab] = useState<TabId>('overview')
   const [activeMonth, setActiveMonth] = useState<string>(() => getMonthKey())
   const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [quickAddPrefill, setQuickAddPrefill] = useState<{ category?: CategoryId; date?: string } | null>(null)
   const [installOpen, setInstallOpen] = useState(false)
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [isStandalone, setIsStandalone] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const [burstKey, setBurstKey] = useState(0)
+  const toastTimerRef = useRef<number | null>(null)
 
   const ar = state.lang === 'ar'
 
@@ -98,9 +109,17 @@ export default function App() {
     return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall)
   }, [])
 
-  function notify(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 2600)
+  function notify(message: string, undoExpenseId?: string) {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    setToast({ message, undoExpenseId })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, undoExpenseId ? 4200 : 2800)
+  }
+
+  function celebrate() {
+    setBurstKey((k) => k + 1)
   }
 
   async function handleNativeInstall() {
@@ -111,13 +130,21 @@ export default function App() {
     setInstallOpen(false)
   }
 
+  function openQuickAdd(prefill?: { category?: CategoryId; date?: string }) {
+    setQuickAddPrefill(prefill ?? null)
+    setQuickAddOpen(true)
+  }
+
   function handleAddExpense(expense: Expense) {
     setState((prev) => ({
       ...prev,
       isDemoData: false,
       expenses: [expense, ...prev.expenses],
     }))
-    notify(ar ? `تم تسجيل المصروف (${expense.amount.toFixed(3)} ر.ع)` : `Logged OMR ${expense.amount.toFixed(3)}`)
+    notify(
+      ar ? `تم تسجيل المصروف (${expense.amount.toFixed(3)} ر.ع)` : `Logged OMR ${expense.amount.toFixed(3)}`,
+      expense.id,
+    )
   }
 
   function handleDeleteExpense(id: string) {
@@ -134,7 +161,16 @@ export default function App() {
       isDemoData: false,
       extraIncomes: [income, ...prev.extraIncomes],
     }))
+    celebrate()
     notify(ar ? `تم إضافة دخل جانبي +${income.amount.toFixed(3)} ر.ع` : `Added side income +OMR ${income.amount.toFixed(3)}`)
+  }
+
+  function handleDeleteExtraIncome(id: string) {
+    setState((prev) => ({
+      ...prev,
+      extraIncomes: prev.extraIncomes.filter((i) => i.id !== id),
+    }))
+    notify(ar ? 'تم حذف الدخل الإضافي' : 'Side income removed')
   }
 
   function handleSelectPreset(preset: PresetMode) {
@@ -161,14 +197,26 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       goals: prev.goals.map((g) =>
-        g.id === goalId ? { ...g, saved: roundOMR(Math.min(g.target, g.saved + delta)) } : g,
+        g.id === goalId
+          ? { ...g, saved: roundOMR(Math.max(0, Math.min(g.target, g.saved + delta))) }
+          : g,
       ),
     }))
-    notify(ar ? `تمت إضافة +${delta} ر.ع للهدف` : `Added +${delta} OMR to goal`)
+    if (delta > 0) celebrate()
+    notify(
+      delta > 0
+        ? ar
+          ? `تمت إضافة +${delta} ر.ع للهدف`
+          : `Added +${delta} OMR to goal`
+        : ar
+          ? `تم تعديل رصيد الهدف (${delta} ر.ع)`
+          : `Adjusted goal (${delta} OMR)`,
+    )
   }
 
   function handleAddGoal(goal: SavingsGoal) {
     setState((prev) => ({ ...prev, goals: [...prev.goals, goal] }))
+    celebrate()
     notify(ar ? 'تم إنشاء هدف توفير جديد' : 'New savings goal created')
   }
 
@@ -185,6 +233,7 @@ export default function App() {
           : f,
       ),
     }))
+    celebrate()
     notify(ar ? 'تم تغذية الصندوق السنوي' : 'Sinking fund updated')
   }
 
@@ -206,6 +255,7 @@ export default function App() {
       coolDownItems: prev.coolDownItems.map((c) => (c.id === id ? { ...c, status } : c)),
       expenses: expenseIfBought ? [expenseIfBought, ...prev.expenses] : prev.expenses,
     }))
+    if (status === 'resisted') celebrate()
     notify(
       status === 'resisted'
         ? ar
@@ -296,9 +346,12 @@ export default function App() {
   const mobileTabs = navItems.slice(0, 5)
 
   return (
-    <div className="min-h-dvh flex flex-col bg-canvas text-ink">
+    <div className="min-h-dvh flex flex-col text-ink relative isolate">
+      <HorizonBackdrop />
+      <CelebrationBurst burstKey={burstKey} />
+
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe no-print">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/90 pt-safe no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <LogoMark className="w-9 h-9 shrink-0" />
@@ -317,8 +370,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* Month Switcher */}
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-canvas px-1.5 py-1">
+          {/* Desktop Month Switcher */}
+          <div className="hidden sm:flex items-center gap-1 rounded-xl border border-slate-200 bg-canvas px-1.5 py-1">
             <button
               type="button"
               onClick={() => setActiveMonth((m) => shiftMonthKey(m, -1))}
@@ -327,7 +380,7 @@ export default function App() {
             >
               <ChevronRight className="w-4 h-4 ltr:rotate-180" />
             </button>
-            <span className="text-xs font-semibold text-ink px-1.5 min-w-[84px] text-center truncate">
+            <span className="text-xs font-semibold text-ink px-2 min-w-[100px] text-center truncate">
               {formatMonthLabel(activeMonth, state.lang)}
             </span>
             <button
@@ -379,10 +432,33 @@ export default function App() {
           </div>
         </div>
 
-        {/* Desktop Underline Navigation */}
+        {/* Clean Mobile Month Switcher Sub-Bar (prevents iPhone header crowding) */}
+        <div className="sm:hidden border-t border-slate-100 bg-canvas/70 px-4 py-1.5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setActiveMonth((m) => shiftMonthKey(m, -1))}
+            className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
+            aria-label={ar ? 'الشهر السابق' : 'Previous month'}
+          >
+            <ChevronRight className="w-4 h-4 ltr:rotate-180" />
+          </button>
+          <span className="text-xs font-bold text-ink">
+            {formatMonthLabel(activeMonth, state.lang)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveMonth((m) => shiftMonthKey(m, 1))}
+            className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
+            aria-label={ar ? 'الشهر التالي' : 'Next month'}
+          >
+            <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
+          </button>
+        </div>
+
+        {/* Desktop Animated Underline Navigation */}
         <nav
           aria-label={ar ? 'التنقل الرئيسي' : 'Primary Navigation'}
-          className="hidden md:block border-t border-slate-100 bg-white"
+          className="hidden md:block border-t border-slate-100 bg-white/95"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between">
             <div className="flex items-center gap-1">
@@ -395,14 +471,19 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
-                      active
-                        ? 'border-brand-600 text-brand-700 bg-brand-50/40'
-                        : 'border-transparent text-slate-600 hover:text-ink hover:bg-slate-50'
+                    className={`relative inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold transition-colors cursor-pointer ${
+                      active ? 'text-brand-700' : 'text-slate-600 hover:text-ink'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
                     <span>{ar ? item.labelAr : item.labelEn}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="meezan-desktop-tab"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute bottom-0 inset-x-2 h-0.5 rounded-full bg-brand-600"
+                      />
+                    )}
                   </button>
                 )
               })}
@@ -410,7 +491,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setQuickAddOpen(true)}
+              onClick={() => openQuickAdd()}
               className="btn-primary px-3.5 py-1.5 text-xs my-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -420,11 +501,10 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content with Smooth Animated View Transitions */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 md:pb-12 space-y-5">
-        {/* Clean Demo Data Banner */}
         {state.isDemoData && (
-          <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+          <div className="rounded-xl border border-brand-200 bg-brand-50/95 backdrop-blur-sm px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print shadow-xs">
             <p className="text-xs sm:text-sm text-brand-900 leading-relaxed">
               {ar
                 ? 'تعرض الصفحة حالياً أمثلة تجريبية لمصاريف معلم براتب 777 ر.ع لتوضيح الرسوم والحسابات. جاهز تبدأ حسابك الفعلي؟'
@@ -440,75 +520,87 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'overview' && (
-          <OverviewView
-            state={state}
-            activeMonth={activeMonth}
-            onOpenQuickAdd={() => setQuickAddOpen(true)}
-            onQuickLogExpense={handleAddExpense}
-            onSelectPreset={handleSelectPreset}
-            onUpdateEnvelope={handleUpdateEnvelope}
-            onAddExtraIncome={handleAddExtraIncome}
-            onNavigate={setActiveTab}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+          >
+            {activeTab === 'overview' && (
+              <OverviewView
+                state={state}
+                activeMonth={activeMonth}
+                onOpenQuickAdd={openQuickAdd}
+                onQuickLogExpense={handleAddExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onSelectPreset={handleSelectPreset}
+                onUpdateEnvelope={handleUpdateEnvelope}
+                onAddExtraIncome={handleAddExtraIncome}
+                onDeleteExtraIncome={handleDeleteExtraIncome}
+                onNavigate={setActiveTab}
+              />
+            )}
 
-        {activeTab === 'expenses' && (
-          <ExpensesView
-            state={state}
-            activeMonth={activeMonth}
-            onOpenQuickAdd={() => setQuickAddOpen(true)}
-            onQuickLog={handleAddExpense}
-            onDeleteExpense={handleDeleteExpense}
-            onExportCsv={handleExportCsv}
-          />
-        )}
+            {activeTab === 'expenses' && (
+              <ExpensesView
+                state={state}
+                activeMonth={activeMonth}
+                onOpenQuickAdd={() => openQuickAdd()}
+                onQuickLog={handleAddExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onExportCsv={handleExportCsv}
+              />
+            )}
 
-        {activeTab === 'fuel' && (
-          <FuelCalculatorView
-            state={state}
-            activeMonth={activeMonth}
-            onUpdateFuel={handleUpdateFuel}
-            onSyncFuelBudget={(amt) => handleUpdateEnvelope('fuel', amt)}
-            onLogFuelExpense={handleAddExpense}
-          />
-        )}
+            {activeTab === 'fuel' && (
+              <FuelCalculatorView
+                state={state}
+                activeMonth={activeMonth}
+                onUpdateFuel={handleUpdateFuel}
+                onSyncFuelBudget={(amt) => handleUpdateEnvelope('fuel', amt)}
+                onLogFuelExpense={handleAddExpense}
+              />
+            )}
 
-        {activeTab === 'goals' && (
-          <GoalsWealthView
-            state={state}
-            onContributeGoal={handleContributeGoal}
-            onAddGoal={handleAddGoal}
-            onDeleteGoal={handleDeleteGoal}
-            onContributeSinking={handleContributeSinking}
-          />
-        )}
+            {activeTab === 'goals' && (
+              <GoalsWealthView
+                state={state}
+                onContributeGoal={handleContributeGoal}
+                onAddGoal={handleAddGoal}
+                onDeleteGoal={handleDeleteGoal}
+                onContributeSinking={handleContributeSinking}
+              />
+            )}
 
-        {activeTab === 'shield' && (
-          <ShieldView
-            state={state}
-            activeMonth={activeMonth}
-            onAddCoolDown={handleAddCoolDown}
-            onResolveCoolDown={handleResolveCoolDown}
-            onDeleteCoolDown={handleDeleteCoolDown}
-          />
-        )}
+            {activeTab === 'shield' && (
+              <ShieldView
+                state={state}
+                activeMonth={activeMonth}
+                onAddCoolDown={handleAddCoolDown}
+                onResolveCoolDown={handleResolveCoolDown}
+                onDeleteCoolDown={handleDeleteCoolDown}
+              />
+            )}
 
-        {activeTab === 'settings' && (
-          <SettingsView
-            state={state}
-            onUpdateProfile={(patch) => setState((prev) => ({ ...prev, ...patch }))}
-            onOpenInstall={() => setInstallOpen(true)}
-            onExportJson={handleExportJson}
-            onImportJson={handleImportJson}
-            onStartClean={handleStartClean}
-            onResetAll={handleResetAll}
-          />
-        )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                state={state}
+                onUpdateProfile={(patch) => setState((prev) => ({ ...prev, ...patch }))}
+                onOpenInstall={() => setInstallOpen(true)}
+                onExportJson={handleExportJson}
+                onImportJson={handleImportJson}
+                onStartClean={handleStartClean}
+                onResetAll={handleResetAll}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* Desktop Footer */}
-      <footer className="hidden md:block border-t border-slate-200 bg-white mt-auto no-print">
+      <footer className="hidden md:block border-t border-slate-200 bg-white/95 mt-auto no-print">
         <div className="max-w-6xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2.5">
             <LogoMark className="w-6 h-6" />
@@ -540,12 +632,12 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Mobile Floating Action Button (Quick Add Expense) */}
+      {/* Mobile Floating Action Button (Safe-Area Aware) */}
       <button
         type="button"
-        onClick={() => setQuickAddOpen(true)}
+        onClick={() => openQuickAdd()}
         style={{ bottom: 'calc(4.75rem + env(safe-area-inset-bottom, 0px))' }}
-        className="md:hidden fixed end-4 z-30 w-14 h-14 rounded-full bg-accent-500 hover:bg-accent-600 text-white shadow-float flex items-center justify-center cursor-pointer no-print"
+        className="md:hidden fixed end-4 z-30 w-14 h-14 rounded-full bg-accent-500 hover:bg-accent-600 active:scale-95 text-white shadow-float flex items-center justify-center transition-transform cursor-pointer no-print"
         aria-label={ar ? 'تسجيل مصروف' : 'Log Expense'}
       >
         <Plus className="w-6 h-6" />
@@ -571,7 +663,9 @@ export default function App() {
                 }`}
               >
                 <span
-                  className={`px-3 py-1 rounded-full ${active ? 'bg-brand-50 text-brand-700' : ''}`}
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    active ? 'bg-brand-50 text-brand-700' : ''
+                  }`}
                 >
                   <Icon className="w-4 h-4" />
                 </span>
@@ -591,6 +685,7 @@ export default function App() {
         onAdd={handleAddExpense}
         lang={state.lang}
         defaultMonthKey={activeMonth}
+        prefill={quickAddPrefill}
       />
 
       <PwaInstallModal
@@ -602,15 +697,35 @@ export default function App() {
         onInstallNative={handleNativeInstall}
       />
 
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          role="status"
-          className="fixed top-20 start-1/2 -translate-x-1/2 z-50 rounded-xl bg-ink text-white px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-float max-w-[90vw] text-center"
-        >
-          {toast}
-        </div>
-      )}
+      {/* Centered RTL-Safe Toast Notification with 1-Tap Undo */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            role="status"
+            initial={{ opacity: 0, y: -14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="fixed top-20 inset-x-4 z-50 flex justify-center pointer-events-none"
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-3 rounded-xl bg-ink text-white px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-float max-w-md">
+              <span>{toast.message}</span>
+              {toast.undoExpenseId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDeleteExpense(toast.undoExpenseId!)
+                    setToast(null)
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{ar ? 'تراجع' : 'Undo'}</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

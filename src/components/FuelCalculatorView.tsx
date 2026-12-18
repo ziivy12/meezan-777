@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Check, Fuel, Gauge, Plus, Route } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Car, Check, Fuel, Gauge, Plus, Route } from 'lucide-react'
 import { OMAN_FUEL_GRADES } from '../data/defaults.ts'
 import type { Expense, FuelSettings, MeezanState } from '../types.ts'
 import { formatOMR, getTodayISO, roundOMR, uid } from '../utils/format.ts'
+import { AnimatedNumber } from './HorizonMotion.tsx'
 
 interface FuelCalculatorViewProps {
   state: MeezanState
@@ -11,6 +13,12 @@ interface FuelCalculatorViewProps {
   onSyncFuelBudget: (amount: number) => void
   onLogFuelExpense: (expense: Expense) => void
 }
+
+const CAR_PRESETS = [
+  { id: 'eco', labelAr: 'سيدان اقتصادية (كورولا / صني)', labelEn: 'Economy Sedan', l100: 6.5 },
+  { id: 'mid', labelAr: 'سيدان متوسطة (ألتيما / كامري)', labelEn: 'Midsize (Altima / Camry)', l100: 8.6 },
+  { id: 'suv', labelAr: 'دفع رباعي / جيب (لاندكروزر / باترول)', labelEn: '4x4 / SUV', l100: 13.2 },
+]
 
 export function FuelCalculatorView({
   state,
@@ -32,7 +40,7 @@ export function FuelCalculatorView({
   const monthlyWorkCost = roundOMR(workLiters * fuel.pricePerLiter)
   const totalMonthlyCost = roundOMR(totalMonthlyLiters * fuel.pricePerLiter)
   const annualFuelCost = roundOMR(totalMonthlyCost * 12)
-  const pctOfSalary = state.salary > 0 ? (totalMonthlyCost / state.salary) * 100 : 0
+  const pctOfSalary = state.salary > 0 ? Math.min(100, (totalMonthlyCost / state.salary) * 100) : 0
 
   const parsedLiters = Math.max(0, Number.parseFloat(litersInput) || 0)
   const refuelCost = roundOMR(parsedLiters * fuel.pricePerLiter)
@@ -86,8 +94,8 @@ export function FuelCalculatorView({
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {ar
-                ? 'احسب تكلفة البترول الشهرية بدقة حسب أسعار M91 و M95 في سلطنة عُمان واضبط ظرف البترول تلقائياً'
-                : 'Calculate exact monthly petrol spend using Omani M91/M95 prices and sync directly to your budget'}
+                ? 'اختر نوع سيارتك ونوع الوقود وشاهد التكلفة تتحدث مباشرة مع إمكانية ضبط الميزانية فوراً'
+                : 'Pick your car profile and Oman fuel grade for live cost tracking and budget sync'}
             </p>
           </div>
           <div className="rounded-xl bg-brand-50 border border-brand-200 px-3.5 py-2 text-xs">
@@ -97,6 +105,34 @@ export function FuelCalculatorView({
             <strong className="font-latin text-brand-900">
               {formatOMR(monthFuelSpent, state.lang, 3)}
             </strong>
+          </div>
+        </div>
+
+        {/* 1-Tap Omani Car Efficiency Presets */}
+        <div className="mb-5">
+          <p className="text-xs font-semibold text-ink-soft mb-2 flex items-center gap-1.5">
+            <Car className="w-3.5 h-3.5 text-brand-600" />
+            <span>{ar ? 'اختيار سريع لصرفية سيارتك:' : 'Quick Car Consumption Preset:'}</span>
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {CAR_PRESETS.map((cp) => {
+              const active = Math.abs(fuel.litersPer100Km - cp.l100) < 0.25
+              return (
+                <button
+                  key={cp.id}
+                  type="button"
+                  onClick={() => onUpdateFuel({ ...fuel, litersPer100Km: cp.l100 })}
+                  className={`rounded-xl border px-3.5 py-2.5 text-start transition-all cursor-pointer ${
+                    active
+                      ? 'border-brand-600 bg-brand-50 text-brand-900'
+                      : 'border-slate-200 bg-canvas hover:bg-white text-ink-soft'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{ar ? cp.labelAr : cp.labelEn}</div>
+                  <div className="text-[11px] font-latin text-slate-500 mt-0.5">{cp.l100} L / 100km</div>
+                </button>
+              )
+            })}
           </div>
         </div>
 
@@ -214,7 +250,7 @@ export function FuelCalculatorView({
               <div className="rounded-xl border border-slate-200 bg-canvas p-3.5">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="font-semibold text-ink-soft">
-                    {ar ? 'مشاوير شخصية وعطلة نهاية الأسبوع' : 'Weekend & Personal km / mo'}
+                    {ar ? 'مشاوير شخصية والويكند' : 'Weekend & Personal km / mo'}
                   </span>
                   <strong className="font-latin text-ink">{fuel.weekendKmPerMonth} km</strong>
                 </div>
@@ -233,27 +269,44 @@ export function FuelCalculatorView({
             </div>
           </div>
 
-          {/* Results Summary Card */}
-          <div className="lg:col-span-5 rounded-2xl border border-brand-200 bg-brand-50/50 p-5 flex flex-col justify-between gap-4">
+          {/* Results Summary Card with Animated Gauge */}
+          <div className="lg:col-span-5 rounded-2xl border border-brand-200 bg-gradient-to-b from-brand-50/80 to-white p-5 flex flex-col justify-between gap-4">
             <div className="space-y-4">
-              <div className="flex items-center gap-2 text-brand-800">
-                <Fuel className="w-5 h-5" />
-                <h2 className="font-bold text-base">
-                  {ar ? 'التكلفة التقديرية للوقود' : 'Estimated Fuel Cost'}
-                </h2>
+              <div className="flex items-center justify-between text-brand-800">
+                <div className="flex items-center gap-2">
+                  <Fuel className="w-5 h-5" />
+                  <h2 className="font-bold text-base">
+                    {ar ? 'التكلفة التقديرية للوقود' : 'Estimated Fuel Cost'}
+                  </h2>
+                </div>
+                <span className="text-xs font-bold font-latin px-2 py-0.5 rounded-full bg-white border border-brand-200 text-brand-800">
+                  {pctOfSalary.toFixed(1)}% {ar ? 'من الراتب' : 'of salary'}
+                </span>
               </div>
 
               <div>
                 <p className="text-xs text-slate-600 mb-1">
                   {ar ? 'إجمالي البترول الشهري المتوقع' : 'Total Monthly Petrol Cost'}
                 </p>
-                <p className="text-3xl font-bold font-latin text-brand-800">
-                  {formatOMR(totalMonthlyCost, state.lang, 3)}
+                <p className="text-3xl font-bold text-brand-800">
+                  <AnimatedNumber
+                    value={totalMonthlyCost}
+                    decimals={3}
+                    prefix={ar ? '' : 'OMR '}
+                    suffix={ar ? ' ر.ع' : ''}
+                  />
                 </p>
-                <p className="text-xs text-slate-500 mt-1">
+                <div className="mt-2 h-2 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                  <motion.div
+                    className="h-full rounded-full bg-brand-600"
+                    animate={{ width: `${Math.min(100, pctOfSalary * 4)}%` }}
+                    transition={{ type: 'spring', stiffness: 90, damping: 18 }}
+                  />
+                </div>
+                <p className="text-xs text-slate-500 mt-1.5">
                   {ar
-                    ? `يمثل ${pctOfSalary.toFixed(1)}% من راتبك (${totalMonthlyLiters.toFixed(0)} لتر شهرياً)`
-                    : `${pctOfSalary.toFixed(1)}% of salary (${totalMonthlyLiters.toFixed(0)} L / month)`}
+                    ? `استهلاك شهري تقريبي: ${totalMonthlyLiters.toFixed(0)} لتر (${totalMonthlyKm} كم)`
+                    : `Approx. ${totalMonthlyLiters.toFixed(0)} L / month (${totalMonthlyKm} km)`}
                 </p>
               </div>
 
@@ -271,8 +324,10 @@ export function FuelCalculatorView({
                   </dd>
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-3">
-                  <dt className="text-slate-500">{ar ? 'المسافة الشهرية' : 'Monthly Distance'}</dt>
-                  <dd className="font-bold font-latin text-ink mt-1">{totalMonthlyKm} km</dd>
+                  <dt className="text-slate-500">{ar ? 'عدد التعبئات (45 لتر)' : 'Full Tanks (45L)'}</dt>
+                  <dd className="font-bold font-latin text-ink mt-1">
+                    {(totalMonthlyLiters / 45).toFixed(1)}×
+                  </dd>
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-3">
                   <dt className="text-slate-500">{ar ? 'تكلفة السنة كاملة' : 'Annual Fuel Cost'}</dt>

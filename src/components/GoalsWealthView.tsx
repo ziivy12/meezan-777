@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { CalendarClock, Coins, Plus, Target, Trash2, TrendingUp } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { CalendarClock, Coins, Minus, Plus, Target, Trash2, TrendingUp } from 'lucide-react'
 import type { MeezanState, SavingsGoal } from '../types.ts'
 import { formatOMR, roundOMR, uid } from '../utils/format.ts'
+import { AnimatedNumber, TiltCard } from './HorizonMotion.tsx'
 
 interface GoalsWealthViewProps {
   state: MeezanState
@@ -25,15 +27,16 @@ export function GoalsWealthView({
   const [monthlySave, setMonthlySave] = useState(defaultMonthlySave)
   const [extraMonthlyIncome, setExtraMonthlyIncome] = useState(150)
   const [annualYieldPct, setAnnualYieldPct] = useState(4)
+  const [activeYear, setActiveYear] = useState<number>(3)
   const [showNewGoal, setShowNewGoal] = useState(false)
   const [goalTitle, setGoalTitle] = useState('')
   const [goalTarget, setGoalTarget] = useState('')
   const [goalMonthly, setGoalMonthly] = useState('100')
+  const [customDeposits, setCustomDeposits] = useState<Record<string, string>>({})
 
   const totalSavedInGoals = roundOMR(state.goals.reduce((a, g) => a + g.saved, 0))
   const totalGoalTarget = roundOMR(state.goals.reduce((a, g) => a + g.target, 0))
 
-  // 5-year compounding simulation (salary only vs salary + side income + yield)
   const projection = (() => {
     const years = [0, 1, 2, 3, 4, 5]
     const r = annualYieldPct / 100 / 12
@@ -56,16 +59,20 @@ export function GoalsWealthView({
   const chartW = 560
   const chartH = 210
   const padX = 44
-  const padY = 20
+  const padY = 22
 
-  const toPoints = (values: number[]) =>
-    values
-      .map((v, i) => {
-        const x = padX + (i / (values.length - 1)) * (chartW - padX * 2)
-        const y = chartH - padY - (v / maxVal) * (chartH - padY * 2)
-        return `${x.toFixed(1)},${y.toFixed(1)}`
-      })
-      .join(' ')
+  const getCoords = (values: number[]) =>
+    values.map((v, i) => ({
+      x: padX + (i / (values.length - 1)) * (chartW - padX * 2),
+      y: chartH - padY - (v / maxVal) * (chartH - padY * 2),
+      v,
+    }))
+
+  const boostCoords = getCoords(projection.combinedBoost)
+  const cashCoords = getCoords(projection.cashOnly)
+  const boostLine = boostCoords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  const cashLine = cashCoords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  const boostArea = `${padX},${chartH - padY} ${boostLine} ${chartW - padX},${chartH - padY}`
 
   const totalAnnualSinking = roundOMR(state.sinkingFunds.reduce((a, s) => a + s.annualCost, 0))
   const monthlySinkingNeeded = roundOMR(totalAnnualSinking / 12)
@@ -88,6 +95,15 @@ export function GoalsWealthView({
     setGoalTarget('')
     setShowNewGoal(false)
   }
+
+  function handleCustomDeposit(goalId: string) {
+    const val = Number.parseFloat(customDeposits[goalId] ?? '')
+    if (!Number.isFinite(val) || val === 0) return
+    onContributeGoal(goalId, val)
+    setCustomDeposits((prev) => ({ ...prev, [goalId]: '' }))
+  }
+
+  const yrDiff = projection.combinedBoost[activeYear] - projection.cashOnly[activeYear]
 
   return (
     <div className="space-y-6">
@@ -176,7 +192,10 @@ export function GoalsWealthView({
               goal.monthlyAllocation > 0 ? Math.ceil(remaining / goal.monthlyAllocation) : 0
 
             return (
-              <div key={goal.id} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-4">
+              <TiltCard
+                key={goal.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-card"
+              >
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -211,51 +230,90 @@ export function GoalsWealthView({
                   </div>
 
                   <div className="flex items-baseline justify-between mt-3 mb-1.5 text-xs">
-                    <span className="font-bold font-latin text-brand-700 text-sm">
-                      {formatOMR(goal.saved, state.lang, 0)}
-                    </span>
+                    <AnimatedNumber
+                      value={goal.saved}
+                      decimals={0}
+                      prefix={ar ? '' : 'OMR '}
+                      suffix={ar ? ' ر.ع' : ''}
+                      className="font-bold text-brand-700 text-sm"
+                    />
                     <span className="font-latin text-slate-500">
                       {Math.round(pct)}% • {formatOMR(goal.target, state.lang, 0)}
                     </span>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-brand-600 transition-all"
-                      style={{ width: `${pct}%` }}
+                  <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <motion.div
+                      className="h-full rounded-full bg-brand-600"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${pct}%` }}
+                      transition={{ duration: 0.45, ease: 'easeOut' }}
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
                   {[25, 50, 100].map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => onContributeGoal(goal.id, amt)}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-canvas hover:border-brand-500 hover:bg-brand-50 text-xs font-semibold font-latin text-ink transition-colors cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-canvas hover:border-brand-500 hover:bg-brand-50 active:scale-95 text-xs font-semibold font-latin text-ink transition-all cursor-pointer"
                     >
-                      +{amt} {ar ? 'ر.ع' : 'OMR'}
+                      +{amt}
                     </button>
                   ))}
+                  {goal.saved > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onContributeGoal(goal.id, -25)}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-accent-300 text-xs font-semibold text-slate-500 cursor-pointer"
+                      title={ar ? 'إنقاص 25 ر.ع' : 'Subtract 25 OMR'}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <div className="flex items-center gap-1 ms-auto">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      placeholder={ar ? 'مبلغ' : 'OMR'}
+                      value={customDeposits[goal.id] ?? ''}
+                      onChange={(e) =>
+                        setCustomDeposits((prev) => ({ ...prev, [goal.id]: e.target.value }))
+                      }
+                      className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-latin text-ink"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCustomDeposit(goal.id)}
+                      className="px-2 py-1 rounded-lg bg-brand-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {ar ? 'إيداع' : 'Add'}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </TiltCard>
             )
           })}
         </div>
       </section>
 
-      {/* 5-Year Wealth Simulator */}
+      {/* Interactive 5-Year Wealth Simulator */}
       <section className="surface p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-ink flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-brand-600" />
-              <span>{ar ? 'خريطة ثروتك خلال 5 سنوات (الراتب + الدخل الإضافي)' : '5-Year Wealth Trajectory (Salary + Side Project)'}</span>
+              <span>
+                {ar
+                  ? 'خريطة ثروتك التفاعلية خلال 5 سنوات (اضغط على أي سنة)'
+                  : 'Interactive 5-Year Wealth Trajectory (Tap Any Year)'}
+              </span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {ar
-                ? 'شاهد كيف يتضاعف رصيدك عند دمج التوفير من راتب 777 ريال مع دخل مشروعك الإضافي (إتقان)'
-                : 'Compare saving from your 777 OMR salary alone vs adding side-project income and Halal returns'}
+                ? 'حرّك المؤشرات واضغط على نقاط الرسم لتقارن بين التوفير من الراتب فقط مقابل الراتب + دخل إتقان'
+                : 'Slide controls and click any year dot to compare salary savings vs combined wealth'}
             </p>
           </div>
         </div>
@@ -319,29 +377,68 @@ export function GoalsWealthView({
                 className="horizon-range w-full"
               />
             </div>
+
+            {/* Active Year Callout */}
+            <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-3.5 text-xs space-y-1">
+              <div className="flex justify-between font-bold text-brand-900">
+                <span>{ar ? `توقّع السنة ${activeYear}:` : `Year ${activeYear} Snapshot:`}</span>
+                <AnimatedNumber
+                  value={projection.combinedBoost[activeYear]}
+                  decimals={0}
+                  prefix={ar ? '' : 'OMR '}
+                  suffix={ar ? ' ر.ع' : ''}
+                />
+              </div>
+              <p className="text-slate-600">
+                {ar
+                  ? `فارق القوة الإضافية من إتقان والعائد: +${formatOMR(yrDiff, state.lang, 0)} فوق التوفير النقدي وحده.`
+                  : `Extra wealth advantage from Itqan + yield: +${formatOMR(yrDiff, state.lang, 0)}.`}
+              </p>
+            </div>
           </div>
 
           <div className="lg:col-span-7 space-y-4">
             <div className="grid grid-cols-3 gap-3">
               {[1, 3, 5].map((yr) => (
-                <div key={yr} className="rounded-xl border border-slate-200 bg-canvas p-3 text-center">
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setActiveYear(yr)}
+                  className={`rounded-xl border p-3 text-center transition-all cursor-pointer ${
+                    activeYear === yr
+                      ? 'border-brand-600 bg-brand-50/70 shadow-xs'
+                      : 'border-slate-200 bg-canvas hover:bg-white'
+                  }`}
+                >
                   <div className="text-[11px] font-semibold text-slate-500">
                     {ar ? `بعد ${yr} ${yr === 1 ? 'سنة' : 'سنوات'}` : `Year ${yr}`}
                   </div>
-                  <div className="text-base sm:text-lg font-bold font-latin text-brand-700 mt-1">
-                    {formatOMR(projection.combinedBoost[yr], state.lang, 0)}
+                  <div className="text-base sm:text-lg font-bold text-brand-700 mt-1">
+                    <AnimatedNumber
+                      value={projection.combinedBoost[yr]}
+                      decimals={0}
+                      prefix={ar ? '' : 'OMR '}
+                      suffix={ar ? ' ر.ع' : ''}
+                    />
                   </div>
                   <div className="text-[11px] font-latin text-slate-400">
                     {ar ? 'راتب فقط: ' : 'Salary: '}
                     {formatOMR(projection.cashOnly[yr], state.lang, 0)}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
 
-            {/* Clean SVG Projection Chart */}
+            {/* Interactive SVG Area + Line Chart */}
             <div className="rounded-xl border border-slate-200 bg-white p-3">
               <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto overflow-visible">
+                <defs>
+                  <linearGradient id="mz-area-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0f7f6b" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#0f7f6b" stopOpacity="0.01" />
+                  </linearGradient>
+                </defs>
+
                 {[0.25, 0.5, 0.75, 1].map((frac) => {
                   const y = chartH - padY - frac * (chartH - padY * 2)
                   return (
@@ -357,12 +454,14 @@ export function GoalsWealthView({
                   )
                 })}
 
+                <polygon points={boostArea} fill="url(#mz-area-grad)" />
+
                 <polyline
                   fill="none"
                   stroke="#94a3b8"
-                  strokeWidth="2.5"
+                  strokeWidth="2.2"
                   strokeDasharray="5 4"
-                  points={toPoints(projection.cashOnly)}
+                  points={cashLine}
                 />
                 <polyline
                   fill="none"
@@ -370,27 +469,47 @@ export function GoalsWealthView({
                   strokeWidth="3.2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  points={toPoints(projection.combinedBoost)}
+                  points={boostLine}
                 />
 
-                {projection.years.map((yr, i) => {
-                  const x = padX + (i / (projection.years.length - 1)) * (chartW - padX * 2)
-                  const y =
-                    chartH -
-                    padY -
-                    (projection.combinedBoost[i] / maxVal) * (chartH - padY * 2)
+                {boostCoords.map((pt, i) => {
+                  const isSel = activeYear === i
                   return (
-                    <g key={yr}>
-                      <circle cx={x} cy={y} r="4.5" fill="#0d6e5d" stroke="#ffffff" strokeWidth="2" />
+                    <g
+                      key={i}
+                      className="cursor-pointer"
+                      onClick={() => setActiveYear(i)}
+                      onMouseEnter={() => setActiveYear(i)}
+                    >
+                      {isSel && (
+                        <line
+                          x1={pt.x}
+                          x2={pt.x}
+                          y1={pt.y}
+                          y2={chartH - padY}
+                          stroke="#0f7f6b"
+                          strokeOpacity="0.35"
+                          strokeDasharray="3 3"
+                        />
+                      )}
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={isSel ? 7 : 5}
+                        fill={isSel ? '#d95a34' : '#0d6e5d'}
+                        stroke="#ffffff"
+                        strokeWidth="2.2"
+                      />
                       <text
-                        x={x}
+                        x={pt.x}
                         y={chartH - 3}
                         textAnchor="middle"
                         fontSize="11"
-                        fill="#64748b"
+                        fontWeight={isSel ? '700' : '500'}
+                        fill={isSel ? '#0b1f33' : '#64748b'}
                         className="font-latin"
                       >
-                        {ar ? `س${yr}` : `Y${yr}`}
+                        {ar ? `س${i}` : `Y${i}`}
                       </text>
                     </g>
                   )
@@ -457,7 +576,12 @@ export function GoalsWealthView({
                 </div>
 
                 <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${pct}%` }} />
+                  <motion.div
+                    className="h-full rounded-full bg-brand-600"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${pct}%` }}
+                    transition={{ duration: 0.4 }}
+                  />
                 </div>
                 <div className="flex justify-between text-[11px] font-latin text-slate-500">
                   <span>{formatOMR(sf.savedSoFar, state.lang, 0)}</span>

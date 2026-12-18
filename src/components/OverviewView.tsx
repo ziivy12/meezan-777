@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -9,10 +10,12 @@ import {
   PiggyBank,
   Plus,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   Wallet,
+  X,
 } from 'lucide-react'
-import { CATEGORIES, PRESET_PLANS, QUICK_EXPENSES } from '../data/defaults.ts'
+import { CATEGORIES, CATEGORY_MAP, PRESET_PLANS, QUICK_EXPENSES } from '../data/defaults.ts'
 import type { CategoryId, Expense, ExtraIncome, MeezanState, PresetMode, TabId } from '../types.ts'
 import {
   formatOMR,
@@ -23,15 +26,18 @@ import {
   roundOMR,
   uid,
 } from '../utils/format.ts'
+import { AnimatedNumber, TiltCard } from './HorizonMotion.tsx'
 
 interface OverviewViewProps {
   state: MeezanState
   activeMonth: string
-  onOpenQuickAdd: () => void
+  onOpenQuickAdd: (prefill?: { category?: CategoryId; date?: string }) => void
   onQuickLogExpense: (expense: Expense) => void
+  onDeleteExpense: (id: string) => void
   onSelectPreset: (preset: PresetMode) => void
   onUpdateEnvelope: (category: CategoryId, value: number) => void
   onAddExtraIncome: (income: ExtraIncome) => void
+  onDeleteExtraIncome: (id: string) => void
   onNavigate: (tab: TabId) => void
 }
 
@@ -40,14 +46,17 @@ export function OverviewView({
   activeMonth,
   onOpenQuickAdd,
   onQuickLogExpense,
+  onDeleteExpense,
   onSelectPreset,
   onUpdateEnvelope,
   onAddExtraIncome,
+  onDeleteExtraIncome,
   onNavigate,
 }: OverviewViewProps) {
   const ar = state.lang === 'ar'
   const [editingEnvelopes, setEditingEnvelopes] = useState(false)
   const [showIncomeForm, setShowIncomeForm] = useState(false)
+  const [selectedDay, setSelectedDay] = useState<number | null>(null)
   const [incAmount, setIncAmount] = useState('')
   const [incSource, setIncSource] = useState(ar ? 'أرباح منصة إتقان / دروس' : 'Itqan Store / Tutoring')
 
@@ -59,8 +68,9 @@ export function OverviewView({
   const plannedSalarySavings = roundOMR(Math.max(0, state.salary - totalBudgetCap))
   const totalSpent = roundOMR(monthExpenses.reduce((acc, e) => acc + e.amount, 0))
   const remainingSpendingBudget = roundOMR(totalBudgetCap - totalSpent)
-  const projectedNetSavings = roundOMR(state.salary + totalExtraIncome - totalSpent)
-  const savingsRate = state.salary > 0 ? (projectedNetSavings / (state.salary + totalExtraIncome)) * 100 : 0
+  const totalMonthlyInflow = roundOMR(state.salary + totalExtraIncome)
+  const projectedNetSavings = roundOMR(totalMonthlyInflow - totalSpent)
+  const savingsRate = totalMonthlyInflow > 0 ? Math.max(0, Math.min(100, (projectedNetSavings / totalMonthlyInflow) * 100)) : 0
 
   const daysUntilPayday = getDaysUntilPayday(state.paydayDay)
   const safeDailySpend = roundOMR(Math.max(0, remainingSpendingBudget) / daysUntilPayday)
@@ -74,7 +84,6 @@ export function OverviewView({
     state.coolDownItems.filter((c) => c.status === 'resisted').reduce((a, b) => a + b.price, 0),
   )
 
-  // Spending per category
   const spentByCategory = CATEGORIES.reduce(
     (acc, cat) => {
       acc[cat.id] = roundOMR(
@@ -85,17 +94,18 @@ export function OverviewView({
     {} as Record<CategoryId, number>,
   )
 
-  // Daily heatmap data for active month
   const daysCount = getDaysInMonth(activeMonth)
   const todayIso = getTodayISO()
   const isCurrentMonth = todayIso.startsWith(activeMonth)
   const todayDayNum = isCurrentMonth ? Number(todayIso.slice(8, 10)) : daysCount
 
   const spentByDay: Record<number, number> = {}
+  const expensesByDay: Record<number, Expense[]> = {}
   for (const exp of monthExpenses) {
     const day = Number(exp.date.slice(8, 10))
     if (day >= 1 && day <= daysCount) {
       spentByDay[day] = roundOMR((spentByDay[day] ?? 0) + exp.amount)
+      expensesByDay[day] = [...(expensesByDay[day] ?? []), exp]
     }
   }
 
@@ -106,7 +116,12 @@ export function OverviewView({
 
   const dailyTarget = totalBudgetCap / daysCount
 
-  // Donut segments
+  // Hero Vault Ring math
+  const vaultRadius = 60
+  const vaultCircumference = 2 * Math.PI * vaultRadius
+  const vaultFill = (savingsRate / 100) * vaultCircumference
+
+  // Category Donut
   const donutRadius = 56
   const circumference = 2 * Math.PI * donutRadius
   const categoryBreakdown = CATEGORIES.map((c) => ({
@@ -144,12 +159,35 @@ export function OverviewView({
     setShowIncomeForm(false)
   }
 
+  const selectedDayDateStr =
+    selectedDay !== null ? `${activeMonth}-${String(selectedDay).padStart(2, '0')}` : undefined
+  const selectedDayItems = selectedDay !== null ? (expensesByDay[selectedDay] ?? []) : []
+
   return (
     <div className="space-y-6">
-      {/* Top Hero Card */}
-      <section className="surface p-5 sm:p-6 bg-gradient-to-b from-brand-50/70 via-white to-white">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div className="space-y-2 min-w-0">
+      {/* Living Hero Card with Interactive 777 OMR Vault Ring */}
+      <section className="surface relative overflow-hidden p-5 sm:p-6 bg-gradient-to-br from-brand-50/90 via-white to-accent-50/35">
+        {/* Subtle decorative architectural arc inside hero */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 420 220"
+          fill="none"
+          className="pointer-events-none absolute -bottom-10 -end-10 w-80 h-auto opacity-45"
+        >
+          <circle cx="290" cy="180" r="150" stroke="#0f7f6b" strokeOpacity="0.16" strokeWidth="1.2" />
+          <circle
+            cx="290"
+            cy="180"
+            r="105"
+            stroke="#d95a34"
+            strokeOpacity="0.15"
+            strokeWidth="1.2"
+            strokeDasharray="5 6"
+          />
+        </svg>
+
+        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-8 space-y-3 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-100 text-brand-800 text-xs font-semibold">
                 <Wallet className="w-3.5 h-3.5" />
@@ -166,91 +204,200 @@ export function OverviewView({
                 </span>
               )}
             </div>
+
             <h1 className="text-2xl sm:text-3xl font-bold text-ink leading-[1.25] text-balance">
               {ar ? (
                 <>
-                  احفظ <span className="text-brand-600 font-latin">{formatOMR(plannedSalarySavings, state.lang, 0)}</span> من راتبك قبل أن تصرف
+                  احفظ{' '}
+                  <AnimatedNumber
+                    value={plannedSalarySavings}
+                    decimals={0}
+                    suffix=" ر.ع"
+                    className="text-brand-600"
+                  />{' '}
+                  من راتبك قبل أن تصرف
                 </>
               ) : (
                 <>
-                  Lock <span className="text-brand-600 font-latin">{formatOMR(plannedSalarySavings, state.lang, 0)}</span> before spending a single baisa
+                  Lock{' '}
+                  <AnimatedNumber
+                    value={plannedSalarySavings}
+                    decimals={0}
+                    prefix="OMR "
+                    className="text-brand-600"
+                  />{' '}
+                  before spending a single baisa
                 </>
               )}
             </h1>
+
             <p className="text-sm text-ink-soft max-w-2xl leading-relaxed">
               {ar
-                ? `سكنك مع الأهل يمنحك فرصة نادرة لتجميع ما يصل إلى ${formatOMR(plannedSalarySavings * 12, state.lang, 0)} في سنة واحدة فقط من راتبك الأساسي — دون حرمان.`
-                : `Living with family gives you a rare edge to accumulate ${formatOMR(plannedSalarySavings * 12, state.lang, 0)} per year from salary alone.`}
+                ? `سكنك مع الأهل يمنحك ميزة ذهبية لتجميع ${formatOMR(plannedSalarySavings * 12, state.lang, 0)} في سنة واحدة من الراتب فقط — كل بيسة تحفظها اليوم تقرّبك من أهدافك.`
+                : `Living with family gives you a rare edge to build ${formatOMR(plannedSalarySavings * 12, state.lang, 0)} per year from salary alone.`}
             </p>
-          </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-            <button type="button" onClick={onOpenQuickAdd} className="btn-primary px-5 py-3 text-sm w-full sm:w-auto">
-              <Plus className="w-4 h-4" />
-              <span>{ar ? 'تسجيل مصروف الآن' : 'Log Expense'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowIncomeForm((s) => !s)}
-              className="btn-secondary px-4 py-3 text-sm w-full sm:w-auto"
-            >
-              <TrendingUp className="w-4 h-4 text-brand-600" />
-              <span>{ar ? 'إضافة دخل جانبي' : 'Add Side Income'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Optional Quick Side Income Form */}
-        {showIncomeForm && (
-          <form
-            onSubmit={handleSaveIncome}
-            className="mt-5 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-          >
-            <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-ink-soft mb-1">
-                {ar ? 'مصدر الدخل الإضافي' : 'Side Income Source'}
-              </label>
-              <input
-                type="text"
-                required
-                value={incSource}
-                onChange={(e) => setIncSource(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-ink focus:border-brand-600 focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-ink-soft mb-1">
-                {ar ? 'المبلغ (ريال عماني)' : 'Amount (OMR)'}
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.001"
-                min="0.1"
-                required
-                placeholder="25.000"
-                value={incAmount}
-                onChange={(e) => setIncAmount(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold font-latin text-ink focus:border-brand-600 focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-3 flex gap-2">
-              <button type="submit" className="btn-brand flex-1 py-2 px-3 text-sm">
-                {ar ? 'حفظ الدخل' : 'Save'}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onOpenQuickAdd()}
+                className="btn-primary px-5 py-3 text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{ar ? 'تسجيل مصروف الآن' : 'Log Expense'}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowIncomeForm(false)}
-                className="btn-secondary py-2 px-3 text-sm"
+                onClick={() => setShowIncomeForm((s) => !s)}
+                className="btn-secondary px-4 py-3 text-sm"
               >
-                {ar ? 'إلغاء' : 'Cancel'}
+                <TrendingUp className="w-4 h-4 text-brand-600" />
+                <span>{ar ? 'إضافة دخل جانبي' : 'Add Side Income'}</span>
               </button>
             </div>
-          </form>
+          </div>
+
+          {/* Interactive Live Savings Vault Ring */}
+          <div className="lg:col-span-4 flex justify-center lg:justify-end">
+            <TiltCard className="rounded-2xl border border-brand-200/80 bg-white/95 p-4 w-full max-w-[260px] shadow-card">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 mb-2">
+                <span>{ar ? 'خزنة التوفير المباشرة' : 'Live Savings Vault'}</span>
+                <span className="font-latin text-brand-700 font-bold">{formatPct(savingsRate)}</span>
+              </div>
+
+              <div className="relative w-36 h-36 mx-auto">
+                <svg viewBox="0 0 144 144" className="w-full h-full -rotate-90">
+                  <circle
+                    cx="72"
+                    cy="72"
+                    r={vaultRadius}
+                    fill="none"
+                    stroke="#e7f1ef"
+                    strokeWidth="12"
+                  />
+                  <motion.circle
+                    cx="72"
+                    cy="72"
+                    r={vaultRadius}
+                    fill="none"
+                    stroke="#0f7f6b"
+                    strokeWidth="12"
+                    strokeLinecap="round"
+                    strokeDasharray={vaultCircumference}
+                    initial={{ strokeDashoffset: vaultCircumference }}
+                    animate={{ strokeDashoffset: vaultCircumference - vaultFill }}
+                    transition={{ type: 'spring', stiffness: 70, damping: 18 }}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {ar ? 'المتبقي للادخار' : 'Net Saved'}
+                  </span>
+                  <AnimatedNumber
+                    value={projectedNetSavings}
+                    decimals={1}
+                    className="text-lg font-bold text-brand-800"
+                  />
+                  <span className="text-[10px] font-semibold text-brand-600">
+                    {ar ? 'ريال عماني' : 'OMR'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                <span className="text-slate-500">{ar ? 'هدف السنة:' : '1-Yr Pace:'}</span>
+                <span className="font-bold font-latin text-ink">
+                  {formatOMR(Math.max(0, projectedNetSavings) * 12, state.lang, 0)}
+                </span>
+              </div>
+            </TiltCard>
+          </div>
+        </div>
+
+        {/* Optional Quick Side Income Form + Recorded Side Income List */}
+        <AnimatePresence>
+          {showIncomeForm && (
+            <motion.form
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              onSubmit={handleSaveIncome}
+              className="mt-5 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end overflow-hidden"
+            >
+              <div className="sm:col-span-5">
+                <label className="block text-xs font-semibold text-ink-soft mb-1">
+                  {ar ? 'مصدر الدخل الإضافي' : 'Side Income Source'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={incSource}
+                  onChange={(e) => setIncSource(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-ink focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-semibold text-ink-soft mb-1">
+                  {ar ? 'المبلغ (ريال عماني)' : 'Amount (OMR)'}
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.001"
+                  min="0.1"
+                  required
+                  placeholder="25.000"
+                  value={incAmount}
+                  onChange={(e) => setIncAmount(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold font-latin text-ink focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3 flex gap-2">
+                <button type="submit" className="btn-brand flex-1 py-2 px-3 text-sm">
+                  {ar ? 'حفظ الدخل' : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowIncomeForm(false)}
+                  className="btn-secondary py-2 px-3 text-sm"
+                >
+                  {ar ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+            </motion.form>
+          )}
+        </AnimatePresence>
+
+        {/* Recorded Side Incomes Pills (viewable & deletable) */}
+        {monthIncomes.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-brand-800">
+              {ar ? 'الدخل الإضافي المسجل:' : 'Logged Side Income:'}
+            </span>
+            {monthIncomes.map((inc) => (
+              <span
+                key={inc.id}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-brand-200 px-2.5 py-1 text-xs"
+              >
+                <span className="font-semibold text-ink">{inc.source}</span>
+                <span className="font-bold font-latin text-brand-700">
+                  +{formatOMR(inc.amount, state.lang, 3)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onDeleteExtraIncome(inc.id)}
+                  className="text-slate-400 hover:text-accent-600 cursor-pointer"
+                  aria-label={ar ? 'حذف الدخل الإضافي' : 'Delete side income'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+          </div>
         )}
       </section>
 
-      {/* 1-Tap Instant Spend Bar (Ideal on iPhone Home Screen) */}
+      {/* 1-Tap Instant Spend Bar */}
       <section className="surface px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2.5 no-print">
         <span className="text-xs font-bold text-ink-soft shrink-0">
           {ar ? 'تسجيل بضغطة واحدة:' : '1-Tap Quick Log:'}
@@ -272,7 +419,7 @@ export function OverviewView({
                   essential: q.essential,
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-canvas hover:border-brand-500 hover:bg-brand-50 text-xs font-semibold text-ink whitespace-nowrap transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-canvas hover:border-brand-500 hover:bg-brand-50 active:scale-95 text-xs font-semibold text-ink whitespace-nowrap transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-3 h-3 text-brand-600" />
               <span>{ar ? q.titleAr : q.titleEn}</span>
@@ -282,17 +429,22 @@ export function OverviewView({
         </div>
       </section>
 
-      {/* 4 Core KPI Cards */}
+      {/* 4 Interactive Tilt KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="surface p-4 sm:p-5">
+        <TiltCard className="surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-xs font-semibold text-slate-500">
               {ar ? 'صافي التوفير المتوقع للشهر' : 'Projected Monthly Savings'}
             </span>
             <PiggyBank className="w-4 h-4 text-brand-600 shrink-0" />
           </div>
-          <p className="text-2xl font-bold font-latin text-brand-700">
-            {formatOMR(projectedNetSavings, state.lang, 3)}
+          <p className="text-2xl font-bold text-brand-700">
+            <AnimatedNumber
+              value={projectedNetSavings}
+              decimals={3}
+              prefix={ar ? '' : 'OMR '}
+              suffix={ar ? ' ر.ع' : ''}
+            />
           </p>
           <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
             <span>{ar ? 'نسبة الادخار الفعلية' : 'Actual Savings Rate'}</span>
@@ -305,17 +457,22 @@ export function OverviewView({
                 : `Includes +${formatOMR(totalExtraIncome, state.lang, 3)} side income`}
             </p>
           )}
-        </div>
+        </TiltCard>
 
-        <div className="surface p-4 sm:p-5">
+        <TiltCard className="surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-xs font-semibold text-slate-500">
               {ar ? 'حدك الآمن للصرف اليوم' : 'Safe Daily Spend Limit'}
             </span>
             <CalendarDays className="w-4 h-4 text-accent-500 shrink-0" />
           </div>
-          <p className="text-2xl font-bold font-latin text-ink">
-            {formatOMR(safeDailySpend, state.lang, 3)}
+          <p className="text-2xl font-bold text-ink">
+            <AnimatedNumber
+              value={safeDailySpend}
+              decimals={3}
+              prefix={ar ? '' : 'OMR '}
+              suffix={ar ? ' ر.ع' : ''}
+            />
           </p>
           <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
             <span>{ar ? `متبقي حتى راتب يوم ${state.paydayDay}` : `Days until payday (${state.paydayDay}th)`}</span>
@@ -323,9 +480,9 @@ export function OverviewView({
               {ar ? `${daysUntilPayday} يوم` : `${daysUntilPayday}d`}
             </span>
           </div>
-        </div>
+        </TiltCard>
 
-        <div className="surface p-4 sm:p-5">
+        <TiltCard className="surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-xs font-semibold text-slate-500">
               {ar ? 'المصروف الفعلي مقابل السقف' : 'Spent vs Spending Cap'}
@@ -336,17 +493,24 @@ export function OverviewView({
               <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0" />
             )}
           </div>
-          <p className="text-2xl font-bold font-latin text-ink">
-            {formatOMR(totalSpent, state.lang, 3)}
+          <p className="text-2xl font-bold text-ink">
+            <AnimatedNumber
+              value={totalSpent}
+              decimals={3}
+              prefix={ar ? '' : 'OMR '}
+              suffix={ar ? ' ر.ع' : ''}
+            />
           </p>
           <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${
+            <motion.div
+              className={`h-full rounded-full ${
                 totalSpent > totalBudgetCap ? 'bg-accent-600' : 'bg-brand-600'
               }`}
-              style={{
+              initial={{ width: 0 }}
+              animate={{
                 width: `${Math.min(100, totalBudgetCap > 0 ? (totalSpent / totalBudgetCap) * 100 : 0)}%`,
               }}
+              transition={{ duration: 0.45, ease: 'easeOut' }}
             />
           </div>
           <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
@@ -367,9 +531,9 @@ export function OverviewView({
                   : `Over ${formatOMR(Math.abs(remainingSpendingBudget), state.lang, 3)}`}
             </span>
           </div>
-        </div>
+        </TiltCard>
 
-        <div className="surface p-4 sm:p-5">
+        <TiltCard className="surface p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-xs font-semibold text-slate-500">
               {ar ? 'أيام بلا صرف + قرارات ذكية' : 'No-Spend Days & Shield'}
@@ -377,7 +541,7 @@ export function OverviewView({
             <Flame className="w-4 h-4 text-accent-500 shrink-0" />
           </div>
           <div className="flex items-baseline gap-2">
-            <p className="text-2xl font-bold font-latin text-ink">{noSpendDays}</p>
+            <AnimatedNumber value={noSpendDays} decimals={0} className="text-2xl font-bold text-ink" />
             <span className="text-xs text-slate-500">
               {ar ? `يوم من أصل ${todayDayNum}` : `of ${todayDayNum} days`}
             </span>
@@ -391,20 +555,22 @@ export function OverviewView({
               {formatOMR(resistedTotal, state.lang, 0)}
             </span>
           </div>
-        </div>
+        </TiltCard>
       </section>
 
-      {/* Preset Strategy Picker + Envelope Allocator */}
+      {/* Preset Strategy Picker + Interactive Envelope Allocator */}
       <section className="surface p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-ink">
-              {ar ? 'خطة توزيع راتب 777 ريال (الأظرف الشهرية)' : '777 OMR Salary Envelope Plan'}
+              {ar
+                ? `خطة توزيع راتب ${formatOMR(state.salary, state.lang, 0)} (الأظرف الشهرية)`
+                : `${formatOMR(state.salary, state.lang, 0)} Salary Envelope Plan`}
             </h2>
             <p className="text-xs text-slate-500">
               {ar
-                ? 'اختر مستوى التوفير المناسب لك أو عدّل سقف كل بند بحرية'
-                : 'Pick a savings preset or customize any category cap directly'}
+                ? 'اختر مستوى التوفير المناسب لك، واضغط على أي ظرف لتسجيل مصروف مباشر فيه'
+                : 'Choose a saving mode or tap any category envelope to log an expense directly'}
             </p>
           </div>
           <button
@@ -426,14 +592,17 @@ export function OverviewView({
           {(['strict', 'balanced', 'flexible'] as PresetMode[]).map((presetId) => {
             const p = PRESET_PLANS[presetId]
             const active = state.activePreset === presetId
+            const envSum = Object.values(p.envelopes).reduce((a, b) => a + b, 0)
+            const dynamicSaved = Math.max(0, state.salary - envSum)
+            const dynamicPct = state.salary > 0 ? Math.round((dynamicSaved / state.salary) * 100) : 0
             return (
               <button
                 key={presetId}
                 type="button"
                 onClick={() => onSelectPreset(presetId)}
-                className={`text-start rounded-xl border p-4 transition-all cursor-pointer ${
+                className={`text-start rounded-xl border p-4 transition-all cursor-pointer active:scale-[0.99] ${
                   active
-                    ? 'border-brand-600 bg-brand-50/70 shadow-xs'
+                    ? 'border-brand-600 bg-brand-50/80 shadow-xs'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
@@ -444,7 +613,9 @@ export function OverviewView({
                       active ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {ar ? p.badgeAr : p.badgeEn}
+                    {ar
+                      ? `توفير ${dynamicPct}% (${Math.round(dynamicSaved)} ر.ع)`
+                      : `${dynamicPct}% (${Math.round(dynamicSaved)} OMR)`}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">{ar ? p.descAr : p.descEn}</p>
@@ -455,7 +626,7 @@ export function OverviewView({
 
         {/* Category Progress + Inline Editors */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-8 space-y-3">
+          <div className="lg:col-span-8 space-y-2.5">
             {CATEGORIES.map((cat) => {
               const spent = spentByCategory[cat.id]
               const cap = state.envelopes[cat.id]
@@ -465,7 +636,7 @@ export function OverviewView({
               return (
                 <div
                   key={cat.id}
-                  className="rounded-xl border border-slate-200 bg-canvas/60 px-3.5 py-3"
+                  className="rounded-xl border border-slate-200 bg-canvas/70 hover:bg-white hover:border-slate-300 transition-colors px-3.5 py-3"
                 >
                   <div className="flex items-center justify-between gap-3 mb-1.5">
                     <div className="flex items-center gap-2 min-w-0">
@@ -495,21 +666,34 @@ export function OverviewView({
                         <span className="text-xs text-slate-400">{ar ? 'ر.ع' : 'OMR'}</span>
                       </div>
                     ) : (
-                      <div className="text-xs font-latin shrink-0">
-                        <span className={`font-bold ${isOver ? 'text-accent-600' : 'text-ink'}`}>
-                          {formatOMR(spent, state.lang, 3)}
-                        </span>
-                        <span className="text-slate-400 mx-1">/</span>
-                        <span className="text-slate-500">{formatOMR(cap, state.lang, 0)}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-xs font-latin">
+                          <span className={`font-bold ${isOver ? 'text-accent-600' : 'text-ink'}`}>
+                            {formatOMR(spent, state.lang, 3)}
+                          </span>
+                          <span className="text-slate-400 mx-1">/</span>
+                          <span className="text-slate-500">{formatOMR(cap, state.lang, 0)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenQuickAdd({ category: cat.id })}
+                          className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:border-brand-500 hover:bg-brand-50 text-brand-700 flex items-center justify-center cursor-pointer"
+                          title={ar ? `إضافة مصروف في ${cat.labelAr}` : `Log ${cat.labelEn}`}
+                          aria-label={ar ? `إضافة مصروف في ${cat.labelAr}` : `Log ${cat.labelEn}`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                   </div>
 
                   <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
+                    <motion.div
+                      className="h-full rounded-full"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(100, ratio)}%` }}
+                      transition={{ duration: 0.4, ease: 'easeOut' }}
                       style={{
-                        width: `${Math.min(100, ratio)}%`,
                         backgroundColor: isOver ? '#bf4723' : isWarn ? '#d95a34' : cat.color,
                       }}
                     />
@@ -562,9 +746,11 @@ export function OverviewView({
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
                   <span className="text-[11px] text-slate-500">{ar ? 'المصروف' : 'Spent'}</span>
-                  <span className="text-sm font-bold font-latin text-ink">
-                    {formatOMR(totalSpent, state.lang, 2)}
-                  </span>
+                  <AnimatedNumber
+                    value={totalSpent}
+                    decimals={2}
+                    className="text-sm font-bold text-ink"
+                  />
                 </div>
               </div>
             </div>
@@ -587,7 +773,7 @@ export function OverviewView({
             <div className="rounded-lg bg-canvas border border-slate-200 p-3 text-xs text-ink-soft leading-relaxed">
               {ar ? (
                 <>
-                  كل ساعة عمل لك كمعلم تعادل تقريباً{' '}
+                  كل ساعة عمل لك كمعلم تعادل{' '}
                   <strong className="font-latin text-ink">
                     {formatOMR(state.salary / Math.max(1, state.monthlyWorkHours), state.lang, 3)}
                   </strong>
@@ -607,7 +793,7 @@ export function OverviewView({
                   <strong className="font-latin text-ink">
                     {formatOMR(state.salary / Math.max(1, state.monthlyWorkHours), state.lang, 3)}
                   </strong>
-                  . Check the{' '}
+                  . Try the{' '}
                   <button
                     type="button"
                     onClick={() => onNavigate('shield')}
@@ -623,17 +809,17 @@ export function OverviewView({
         </div>
       </section>
 
-      {/* No-Spend Calendar Heatmap */}
+      {/* Interactive Clickable No-Spend Calendar Heatmap */}
       <section className="surface p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <div>
             <h2 className="text-base font-bold text-ink">
-              {ar ? 'خريطة الالتزام اليومي (أيام بلا صرف)' : 'Daily Discipline Map (No-Spend Days)'}
+              {ar ? 'خريطة الالتزام اليومي التفاعلية (اضغط على أي يوم)' : 'Interactive Daily Spend Map (Tap Any Day)'}
             </h2>
             <p className="text-xs text-slate-500">
               {ar
-                ? 'كل يوم بلون أخضر يعني أنك لم تصرف بيسة واحدة — هدفنا 15+ يوماً شهرياً'
-                : 'Every green square is a zero-spend day — aim for 15+ green days per month'}
+                ? 'اضغط على أي يوم لعرض مصاريفه بالتفصيل أو إضافة مصروف مباشر لذلك اليوم'
+                : 'Tap any day cell to inspect its transactions or log an expense for that day'}
             </p>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-slate-600">
@@ -657,28 +843,114 @@ export function OverviewView({
             const day = idx + 1
             const amount = spentByDay[day] ?? 0
             const isFuture = isCurrentMonth && day > todayDayNum
+            const isSelected = selectedDay === day
             const style = isFuture
-              ? 'bg-slate-50 border-slate-200/70 text-slate-400'
+              ? 'bg-slate-50 border-slate-200/70 text-slate-400 hover:border-slate-300'
               : amount === 0
-                ? 'bg-brand-50 border-brand-300 text-brand-800'
+                ? 'bg-brand-50 border-brand-300 text-brand-800 hover:bg-brand-100/70'
                 : amount <= dailyTarget * 1.4
-                  ? 'bg-slate-100 border-slate-300 text-ink'
-                  : 'bg-accent-50 border-accent-300 text-accent-700'
+                  ? 'bg-slate-100 border-slate-300 text-ink hover:bg-slate-200/70'
+                  : 'bg-accent-50 border-accent-300 text-accent-700 hover:bg-accent-100/70'
 
             return (
-              <div
+              <button
                 key={day}
+                type="button"
+                onClick={() => setSelectedDay(isSelected ? null : day)}
                 title={`${day}: ${formatOMR(amount, state.lang, 3)}`}
-                className={`rounded-lg border p-2 text-center ${style}`}
+                className={`rounded-lg border p-2 text-center transition-all cursor-pointer active:scale-95 ${style} ${
+                  isSelected ? 'ring-2 ring-brand-600 ring-offset-1' : ''
+                }`}
               >
                 <div className="text-xs font-bold font-latin">{day}</div>
                 <div className="text-[10px] font-latin truncate mt-0.5">
-                  {isFuture ? '—' : amount === 0 ? (ar ? '0' : '0') : amount.toFixed(1)}
+                  {isFuture ? '—' : amount === 0 ? '0' : amount.toFixed(1)}
                 </div>
-              </div>
+              </button>
             )
           })}
         </div>
+
+        {/* Selected Day Interactive Inspector Drawer */}
+        <AnimatePresence>
+          {selectedDay !== null && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="mt-4 rounded-xl border border-brand-200 bg-brand-50/50 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-ink">
+                    {ar
+                      ? `تفاصيل يوم ${selectedDay} (${selectedDayDateStr})`
+                      : `Day ${selectedDay} Breakdown (${selectedDayDateStr})`}
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    {selectedDayItems.length === 0
+                      ? ar
+                        ? 'يوم مثالي بدون أي صرف! استمر بهذا الانضباط.'
+                        : 'Zero-spend day! Great discipline.'
+                      : ar
+                        ? `الإجمالي المصروف: ${formatOMR(spentByDay[selectedDay] ?? 0, state.lang, 3)}`
+                        : `Total spent: ${formatOMR(spentByDay[selectedDay] ?? 0, state.lang, 3)}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenQuickAdd({ date: selectedDayDateStr })}
+                    className="btn-primary px-3 py-1.5 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{ar ? 'إضافة مصروف لهذا اليوم' : 'Add for this Day'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDay(null)}
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 flex items-center justify-center cursor-pointer"
+                    aria-label={ar ? 'إغلاق' : 'Close'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {selectedDayItems.length > 0 && (
+                <div className="space-y-2">
+                  {selectedDayItems.map((exp) => (
+                    <div
+                      key={exp.id}
+                      className="rounded-lg bg-white border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: CATEGORY_MAP[exp.category].color }}
+                        />
+                        <span className="font-semibold text-ink truncate">{exp.title}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold font-latin text-ink">
+                          {formatOMR(exp.amount, state.lang, 3)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteExpense(exp.id)}
+                          className="text-slate-400 hover:text-accent-600 cursor-pointer"
+                          aria-label={ar ? 'حذف' : 'Delete'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </section>
     </div>
   )

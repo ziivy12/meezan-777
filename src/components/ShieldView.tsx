@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { motion } from 'framer-motion'
 import { CheckCircle2, Clock, ShieldAlert, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react'
 import type { CoolDownItem, Expense, MeezanState } from '../types.ts'
 import { formatOMR, getTodayISO, roundOMR, uid } from '../utils/format.ts'
+import { AnimatedNumber } from './HorizonMotion.tsx'
 
 interface ShieldViewProps {
   state: MeezanState
@@ -10,6 +12,13 @@ interface ShieldViewProps {
   onResolveCoolDown: (id: string, status: 'resisted' | 'bought', expenseIfBought?: Expense) => void
   onDeleteCoolDown: (id: string) => void
 }
+
+const TEMPTATION_SAMPLES = [
+  { titleAr: 'عطر فاخر جديد', titleEn: 'Luxury Perfume', price: 38 },
+  { titleAr: 'ساعة ذكية جديدة', titleEn: 'New Smartwatch', price: 75 },
+  { titleAr: 'عشاء مطعم راقٍ', titleEn: 'Fine Dining Dinner', price: 18 },
+  { titleAr: 'ترقية الهاتف', titleEn: 'Phone Upgrade', price: 290 },
+]
 
 export function ShieldView({
   state,
@@ -87,8 +96,8 @@ export function ShieldView({
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {ar
-                ? 'حوّل أي سعر إلى ساعات تدريس حقيقية، وأجّل المشتريات الكمالية 72 ساعة لتحفظ مالك'
-                : 'Convert any price into real teaching hours and park non-essential wants for 72 hours'}
+                ? 'جرّب تسعير أي رغبة شرائية بساعات التدريس الحقيقية، وأجّلها 72 ساعة لتحفظ مالك'
+                : 'Convert any impulse price into real teaching hours and park wants for 72 hours'}
             </p>
           </div>
 
@@ -98,11 +107,37 @@ export function ShieldView({
               <div className="text-[11px] text-brand-800">
                 {ar ? 'إجمالي ما وفّرته بالتراجع' : 'Total Saved by Resisting'}
               </div>
-              <div className="text-base font-bold font-latin text-brand-900">
-                {formatOMR(totalResisted, state.lang, 3)}
+              <div className="text-base font-bold text-brand-900">
+                <AnimatedNumber
+                  value={totalResisted}
+                  decimals={3}
+                  prefix={ar ? '' : 'OMR '}
+                  suffix={ar ? ' ر.ع' : ''}
+                />
               </div>
             </div>
           </div>
+        </div>
+
+        {/* 1-Tap Test Chips */}
+        <div className="flex flex-wrap items-center gap-2 mb-5">
+          <span className="text-xs font-semibold text-slate-500">
+            {ar ? 'أمثلة سريعة للاختبار:' : 'Quick test scenarios:'}
+          </span>
+          {TEMPTATION_SAMPLES.map((s) => (
+            <button
+              key={s.price}
+              type="button"
+              onClick={() => {
+                setItemTitle(ar ? s.titleAr : s.titleEn)
+                setPriceStr(String(s.price))
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-canvas hover:border-accent-400 hover:bg-accent-50 text-xs font-semibold text-ink transition-colors cursor-pointer"
+            >
+              <span>{ar ? s.titleAr : s.titleEn}</span>
+              <span className="font-latin text-accent-600 ms-1.5">{s.price}</span>
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -175,21 +210,43 @@ export function ShieldView({
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
                     <div className="text-[11px] text-slate-500">{ar ? 'ساعات تدريس' : 'Work Hours'}</div>
-                    <div className="text-xl font-bold font-latin text-accent-600 mt-1">
-                      {workHoursNeeded.toFixed(1)}h
+                    <div className="text-xl font-bold text-accent-600 mt-1">
+                      <AnimatedNumber value={workHoursNeeded} decimals={1} suffix="h" />
                     </div>
                   </div>
                   <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
                     <div className="text-[11px] text-slate-500">{ar ? 'نسبة من الراتب' : '% of Salary'}</div>
-                    <div className="text-xl font-bold font-latin text-ink mt-1">
-                      {pctOfSalary.toFixed(1)}%
+                    <div className="text-xl font-bold text-ink mt-1">
+                      <AnimatedNumber value={pctOfSalary} decimals={1} suffix="%" />
                     </div>
                   </div>
                   <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
                     <div className="text-[11px] text-slate-500">{ar ? 'تأخير هدفك' : 'Goal Delay'}</div>
-                    <div className="text-xl font-bold font-latin text-brand-700 mt-1">
-                      {Math.ceil(savingsDaysDelayed)} {ar ? 'يوم' : 'd'}
+                    <div className="text-xl font-bold text-brand-700 mt-1">
+                      <AnimatedNumber
+                        value={Math.ceil(savingsDaysDelayed)}
+                        decimals={0}
+                        suffix={ar ? ' يوم' : 'd'}
+                      />
                     </div>
+                  </div>
+                </div>
+
+                {/* Visual Impact Meter */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>{ar ? 'أثر الشراء على راتب الشهر' : 'Monthly Salary Impact'}</span>
+                    <span className="font-latin font-semibold text-accent-600">
+                      {Math.min(100, pctOfSalary).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <motion.div
+                      className="h-full rounded-full bg-accent-500"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(100, pctOfSalary * 2.5)}%` }}
+                      transition={{ type: 'spring', stiffness: 90, damping: 18 }}
+                    />
                   </div>
                 </div>
 
@@ -200,7 +257,7 @@ export function ShieldView({
                       <strong className="font-latin text-ink">{formatOMR(parsedPrice, state.lang, 3)}</strong>{' '}
                       يعني أنك عملت{' '}
                       <strong className="font-latin text-accent-600">{workHoursNeeded.toFixed(1)} ساعة</strong>{' '}
-                      في المدرسة مقابل هذا المنتج فقط. إذا أجّلته 72 ساعة، غالباً يختفي 80% من الرغبة الفورية!
+                      في المدرسة مقابل هذا المنتج فقط. إذا أجّلته 72 ساعة، غالباً تختفي 80% من الرغبة الفورية!
                     </>
                   ) : (
                     <>
@@ -214,8 +271,8 @@ export function ShieldView({
             ) : (
               <div className="rounded-xl bg-white border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
                 {ar
-                  ? 'أدخل اسم الغرض وسعره بالريال العماني لترى تكلفته الحقيقية بساعات عملك وأيام التوفير.'
-                  : 'Enter an item and OMR price to see its real cost in teaching hours and savings days.'}
+                  ? 'اضغط على أحد الأمثلة أعلاه أو أدخل سعراً بالريال العماني لترى تكلفته الحقيقية بساعات عملك.'
+                  : 'Tap a quick scenario above or enter an OMR price to see its real cost in teaching hours.'}
               </div>
             )}
 

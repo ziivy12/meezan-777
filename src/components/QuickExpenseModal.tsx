@@ -10,6 +10,7 @@ interface QuickExpenseModalProps {
   onAdd: (expense: Expense) => void
   lang: Lang
   defaultMonthKey: string
+  prefill?: { category?: CategoryId; date?: string } | null
 }
 
 export function QuickExpenseModal({
@@ -18,6 +19,7 @@ export function QuickExpenseModal({
   onAdd,
   lang,
   defaultMonthKey,
+  prefill,
 }: QuickExpenseModalProps) {
   const ar = lang === 'ar'
   const today = getTodayISO()
@@ -34,9 +36,10 @@ export function QuickExpenseModal({
   useEffect(() => {
     if (open) {
       const t = getTodayISO()
-      setDate(t.startsWith(defaultMonthKey) ? t : `${defaultMonthKey}-01`)
+      setDate(prefill?.date || (t.startsWith(defaultMonthKey) ? t : `${defaultMonthKey}-01`))
+      if (prefill?.category) setCategory(prefill.category)
     }
-  }, [open, defaultMonthKey])
+  }, [open, defaultMonthKey, prefill])
 
   if (!open) return null
 
@@ -103,7 +106,6 @@ export function QuickExpenseModal({
           </button>
         </div>
 
-        {/* Quick-tap presets */}
         <div className="mb-4">
           <p className="text-xs font-semibold text-slate-500 mb-2">
             {ar ? 'اختصارات سريعة' : 'Quick Fill'}

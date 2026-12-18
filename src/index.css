@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   MEEZAN 777 — Horizon Product Design System
+   Light, calm, trustworthy. Deep Emerald-Teal brand + Warm Terracotta action.
+   ========================================================================== */
+@theme static {
+  --color-brand-50: #eefaf7;
+  --color-brand-100: #d5f2ea;
+  --color-brand-200: #ade4d6;
+  --color-brand-300: #77d0bc;
+  --color-brand-400: #3eb59e;
+  --color-brand-500: #1b9680;
+  --color-brand-600: #0f7f6b;
+  --color-brand-700: #0d6e5d;
+  --color-brand-800: #0d574a;
+  --color-brand-900: #0a4239;
+  --color-brand-950: #052621;
+
+  --color-accent-50: #fef4f1;
+  --color-accent-100: #fde6df;
+  --color-accent-200: #facac0;
+  --color-accent-300: #f6a490;
+  --color-accent-400: #ee795c;
+  --color-accent-500: #d95a34;
+  --color-accent-600: #bf4723;
+  --color-accent-700: #9f381a;
+
+  --color-ink: #0b1f33;
+  --color-ink-soft: #3c4f63;
+  --color-canvas: #f6f8fa;
+
+  --font-sans: 'IBM Plex Sans Arabic', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-latin: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+
+  --shadow-card: 0 1px 2px rgba(11, 31, 51, 0.04), 0 1px 3px rgba(11, 31, 51, 0.06);
+  --shadow-raised: 0 4px 12px -2px rgba(11, 31, 51, 0.08), 0 2px 4px -2px rgba(11, 31, 51, 0.05);
+  --shadow-float: 0 18px 40px -12px rgba(11, 31, 51, 0.18);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html[lang='en'] {
+    font-family: var(--font-latin);
+  }
+
+  body {
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    background: var(--color-canvas);
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+}
+
+.surface {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+}
+
+.surface-hover {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.surface-hover:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-raised);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  background: var(--color-accent-500);
+  color: #ffffff;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+  cursor: pointer;
+}
+.btn-primary:hover {
+  background: var(--color-accent-600);
+}
+
+.btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  background: var(--color-brand-700);
+  color: #ffffff;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+  cursor: pointer;
+}
+.btn-brand:hover {
+  background: var(--color-brand-800);
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  background: #ffffff;
+  color: var(--color-ink);
+  border: 1px solid #cbd5e1;
+  font-weight: 600;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+  cursor: pointer;
+}
+.btn-secondary:hover {
+  border-color: var(--color-brand-500);
+  background: var(--color-brand-50);
+}
+
+.font-latin {
+  font-family: var(--font-latin);
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Prevent iOS Safari auto-zoom on form fields in Home Screen PWA mode */
+@media (max-width: 767px) {
+  input[type='text'],
+  input[type='number'],
+  input[type='search'],
+  input[type='date'],
+  input[type='tel'],
+  input[type='url'],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+input[type='range'].horizon-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #e2e8f0;
+  height: 5px;
+  border-radius: 9999px;
+  outline: none;
+}
+input[type='range'].horizon-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid var(--color-brand-600);
+  cursor: pointer;
+  box-shadow: var(--shadow-raised);
+}
+input[type='range'].horizon-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid var(--color-brand-600);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .surface {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
